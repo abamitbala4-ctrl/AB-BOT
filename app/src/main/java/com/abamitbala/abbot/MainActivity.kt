@@ -1,73 +1,172 @@
 package com.abamitbala.abbot
 
+import android.app.Activity
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.abamitbala.abbot.capture.FloatingOverlayService
-import com.abamitbala.abbot.domain.*
+import com.abamitbala.abbot.capture.ScreenCaptureService
 
 class MainActivity : ComponentActivity() {
+
+    private val captureLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+
+            if (result.resultCode == Activity.RESULT_OK &&
+                result.data != null
+            ) {
+                val serviceIntent = Intent(
+                    this,
+                    ScreenCaptureService::class.java
+                ).apply {
+                    putExtra(
+                        ScreenCaptureService.EXTRA_RESULT_CODE,
+                        result.resultCode
+                    )
+                    putExtra(
+                        ScreenCaptureService.EXTRA_RESULT_DATA,
+                        result.data
+                    )
+                }
+
+                try {
+                    ContextCompat.startForegroundService(
+                        this,
+                        serviceIntent
+                    )
+
+                    Toast.makeText(
+                        this,
+                        "Screen Capture permission granted.",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Service start failed: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+
+            } else {
+                Toast.makeText(
+                    this,
+                    "Screen Capture permission was not granted.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
             ABBotScreen(
-                onStartFloating = {
-                    if (Settings.canDrawOverlays(this)) {
-                        startService(
-                            Intent(this, FloatingOverlayService::class.java)
-                        )
-                    } else {
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:$packageName")
-                            )
-                        )
-                    }
-                }
+                onStartFloating = { startFloating() },
+                onEnableCapture = { requestScreenCapture() }
             )
         }
+    }
+
+    private fun startFloating() {
+        if (Settings.canDrawOverlays(this)) {
+
+            startService(
+                Intent(
+                    this,
+                    FloatingOverlayService::class.java
+                )
+            )
+
+        } else {
+
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }
+    }
+
+    private fun requestScreenCapture() {
+        val manager = getSystemService(
+            MEDIA_PROJECTION_SERVICE
+        ) as MediaProjectionManager
+
+        captureLauncher.launch(
+            manager.createScreenCaptureIntent()
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ABBotScreen(onStartFloating: () -> Unit) {
+private fun ABBotScreen(
+    onStartFloating: () -> Unit,
+    onEnableCapture: () -> Unit
+) {
 
-    var symbol by remember { mutableStateOf("EUR/USD") }
-    var horizon by remember { mutableStateOf(1) }
-    var result by remember { mutableStateOf<Forecast?>(null) }
+    var symbol by remember {
+        mutableStateOf("EUR/USD")
+    }
+
+    var horizon by remember {
+        mutableIntStateOf(1)
+    }
 
     val symbols = listOf(
-        "EUR/USD", "GBP/USD", "USD/JPY",
-        "AUD/USD", "BTC/USDT", "ETH/USDT"
+        "EUR/USD",
+        "GBP/USD",
+        "USD/JPY",
+        "AUD/USD",
+        "BTC/USDT",
+        "ETH/USDT"
     )
 
     MaterialTheme {
+
         Scaffold(
             topBar = {
-                TopAppBar(title = { Text("AB BOT • Screen Vision") })
+                TopAppBar(
+                    title = {
+                        Text("AB BOT • Screen Vision")
+                    }
+                )
             }
+
         ) { pad ->
 
             LazyColumn(
-                Modifier.padding(pad).padding(16.dp),
+                modifier = Modifier
+                    .padding(pad)
+                    .padding(16.dp),
+
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
 
                 item {
-                    Text("Floating System", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Floating System",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
                     Button(
                         onClick = onStartFloating,
                         modifier = Modifier.fillMaxWidth()
@@ -77,34 +176,72 @@ private fun ABBotScreen(onStartFloating: () -> Unit) {
                 }
 
                 item {
-                    Text("Market", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Screen Capture",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Button(
+                        onClick = onEnableCapture,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Enable Screen Capture")
+                    }
                 }
 
                 item {
-                    var expanded by remember { mutableStateOf(false) }
+                    Text(
+                        "After granting permission, switch to Quotex " +
+                            "and press ANALYZE on the floating panel."
+                    )
+                }
+
+                item {
+                    Text(
+                        "Market",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
+                item {
+                    var expanded by remember {
+                        mutableStateOf(false)
+                    }
 
                     ExposedDropdownMenuBox(
                         expanded = expanded,
-                        onExpandedChange = { expanded = !expanded }
+                        onExpandedChange = {
+                            expanded = !expanded
+                        }
                     ) {
+
                         OutlinedTextField(
                             value = symbol,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Select market") },
-                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                            label = {
+                                Text("Select market")
+                            },
+                            modifier = Modifier
+                                .menuAnchor()
+                                .fillMaxWidth()
                         )
 
                         ExposedDropdownMenu(
                             expanded = expanded,
-                            onDismissRequest = { expanded = false }
+                            onDismissRequest = {
+                                expanded = false
+                            }
                         ) {
-                            symbols.forEach { s ->
+
+                            symbols.forEach { market ->
+
                                 DropdownMenuItem(
-                                    text = { Text(s) },
+                                    text = {
+                                        Text(market)
+                                    },
                                     onClick = {
-                                        symbol = s
-                                        result = null
+                                        symbol = market
                                         expanded = false
                                     }
                                 )
@@ -113,58 +250,46 @@ private fun ABBotScreen(onStartFloating: () -> Unit) {
                     }
                 }
 
-                item { Text("Forecast horizon") }
+                item {
+                    Text("Forecast horizon")
+                }
 
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(8.dp)
+                    ) {
+
                         FilterChip(
                             selected = horizon == 1,
-                            onClick = { horizon = 1 },
-                            label = { Text("1 minute") }
+                            onClick = {
+                                horizon = 1
+                            },
+                            label = {
+                                Text("1 minute")
+                            }
                         )
 
                         FilterChip(
                             selected = horizon == 5,
-                            onClick = { horizon = 5 },
-                            label = { Text("5 minutes") }
+                            onClick = {
+                                horizon = 5
+                            },
+                            label = {
+                                Text("5 minutes")
+                            }
                         )
                     }
                 }
 
                 item {
-                    Button(
-                        onClick = {
-                            result = AdaptiveForecastEngine.analyze(
-                                symbol,
-                                DemoData.candles(),
-                                horizon
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Analyze demo data")
-                    }
-                }
-
-                item {
+                    HorizontalDivider()
                     Text(
-                        "Important: this build uses demo candles. " +
-                            "It does not read Quotex or provide a live trading signal.",
+                        "Current stage: Screen capture and OCR. " +
+                            "OCR reads visible text only. " +
+                            "It does not generate a verified trading signal.",
                         color = MaterialTheme.colorScheme.error
                     )
-                }
-
-                result?.let { r ->
-                    item { HorizontalDivider() }
-                    item {
-                        Text("DEMO RESULT", style = MaterialTheme.typography.titleLarge)
-                    }
-                    item { Text("Direction: ${r.direction}") }
-                    item {
-                        Text("Score: ${r.score}/100 • Confidence: ${r.confidence}%")
-                    }
-                    item { Text("Horizon: ${r.horizonMinutes} minute(s)") }
-                    item { Text("Reason: ${r.reason}") }
                 }
             }
         }
