@@ -1,6 +1,9 @@
 package com.abamitbala.abbot
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -9,18 +12,39 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.abamitbala.abbot.capture.FloatingOverlayService
 import com.abamitbala.abbot.domain.*
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ABBotScreen() }
+
+        setContent {
+            ABBotScreen(
+                onStartFloating = {
+                    if (Settings.canDrawOverlays(this)) {
+                        startService(
+                            Intent(this, FloatingOverlayService::class.java)
+                        )
+                    } else {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }
+                }
+            )
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ABBotScreen() {
+private fun ABBotScreen(onStartFloating: () -> Unit) {
+
     var symbol by remember { mutableStateOf("EUR/USD") }
     var horizon by remember { mutableStateOf(1) }
     var result by remember { mutableStateOf<Forecast?>(null) }
@@ -36,10 +60,22 @@ private fun ABBotScreen() {
                 TopAppBar(title = { Text("AB BOT • Screen Vision") })
             }
         ) { pad ->
+
             LazyColumn(
                 Modifier.padding(pad).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+
+                item {
+                    Text("Floating System", style = MaterialTheme.typography.titleMedium)
+                    Button(
+                        onClick = onStartFloating,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Start Floating Panel")
+                    }
+                }
+
                 item {
                     Text("Market", style = MaterialTheme.typography.titleMedium)
                 }
@@ -86,6 +122,7 @@ private fun ABBotScreen() {
                             onClick = { horizon = 1 },
                             label = { Text("1 minute") }
                         )
+
                         FilterChip(
                             selected = horizon == 5,
                             onClick = { horizon = 5 },
@@ -98,7 +135,9 @@ private fun ABBotScreen() {
                     Button(
                         onClick = {
                             result = AdaptiveForecastEngine.analyze(
-                                symbol, DemoData.candles(), horizon
+                                symbol,
+                                DemoData.candles(),
+                                horizon
                             )
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -109,16 +148,21 @@ private fun ABBotScreen() {
 
                 item {
                     Text(
-                        "Important: this build uses demo candles. It does not read Quotex or provide a live trading signal.",
+                        "Important: this build uses demo candles. " +
+                            "It does not read Quotex or provide a live trading signal.",
                         color = MaterialTheme.colorScheme.error
                     )
                 }
 
                 result?.let { r ->
                     item { HorizontalDivider() }
-                    item { Text("DEMO RESULT", style = MaterialTheme.typography.titleLarge) }
+                    item {
+                        Text("DEMO RESULT", style = MaterialTheme.typography.titleLarge)
+                    }
                     item { Text("Direction: ${r.direction}") }
-                    item { Text("Score: ${r.score}/100  •  Confidence: ${r.confidence}%") }
+                    item {
+                        Text("Score: ${r.score}/100 • Confidence: ${r.confidence}%")
+                    }
                     item { Text("Horizon: ${r.horizonMinutes} minute(s)") }
                     item { Text("Reason: ${r.reason}") }
                 }
