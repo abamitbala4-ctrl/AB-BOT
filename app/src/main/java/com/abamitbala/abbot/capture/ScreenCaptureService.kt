@@ -41,7 +41,6 @@ class ScreenCaptureService : Service() {
         const val NOTIFICATION_ID = 10
 
         const val ACTION_CAPTURED = "com.abamitbala.abbot.CAPTURE_COMPLETED"
-
         const val ACTION_RESULT =
             "com.abamitbala.abbot.CAPTURE_RESULT"
 
@@ -248,14 +247,14 @@ class ScreenCaptureService : Service() {
                         )
 
                         fullBitmap.recycle()
-                        sendCaptureComplete()
 
+                        sendCaptureComplete()
                         runOcr(bitmap)
 
                     } catch (e: Exception) {
                         bitmap?.recycle()
-                        processing.set(false)
                         sendCaptureComplete()
+                        processing.set(false)
                         sendResult(
                             "Image processing error: ${e.message}"
                         )
@@ -270,3 +269,95 @@ class ScreenCaptureService : Service() {
             sendResult(
                 "Screen capture is ready. Switch to Quotex and press ANALYZE."
             )
+
+        } catch (e: Exception) {
+            captureStarted = false
+            sendResult("Capture failed: ${e.message}")
+            stopCaptureSession()
+            stopSelf()
+        }
+    }
+
+    private fun runOcr(bitmap: Bitmap) {
+        val image = InputImage.fromBitmap(bitmap, 0)
+
+        val recognizer = TextRecognition.getClient(
+            TextRecognizerOptions.DEFAULT_OPTIONS
+        )
+
+        recognizer.process(image)
+            .addOnSuccessListener { result ->
+
+                val extracted = result.text
+
+                val message = if (extracted.isBlank()) {
+                    "Screenshot captured.\nOCR: No readable text found."
+                } else {
+                    "Screenshot captured.\nOCR successful.\n" +
+                        extracted.take(1200)
+                }
+
+                sendResult(message)
+            }
+            .addOnFailureListener { error ->
+                sendResult("OCR failed: ${error.message}")
+            }
+            .addOnCompleteListener {
+                recognizer.close()
+                bitmap.recycle()
+                processing.set(false)
+            }
+    }
+
+    private fun sendCaptureComplete() {
+        val intent = Intent(ACTION_CAPTURED).apply {
+            setPackage(packageName)
+        }
+        sendBroadcast(intent)
+    }
+
+    private fun sendResult(message: String) {
+        val resultIntent = Intent(ACTION_RESULT).apply {
+            setPackage(packageName)
+            putExtra("result", message)
+        }
+
+        sendBroadcast(resultIntent)
+    }
+
+    private fun releaseCapture() {
+        virtualDisplay?.release()
+        virtualDisplay = null
+
+        reader?.setOnImageAvailableListener(null, null)
+        reader?.close()
+        reader = null
+
+        projection = null
+        captureRequested.set(false)
+    }
+
+    private fun stopCaptureSession() {
+        captureStarted = false
+
+        val currentProjection = projection
+
+        releaseCapture()
+
+        currentProjection?.stop()
+    }
+
+    override fun onDestroy() {
+        stopCaptureSession()
+
+        thread?.quitSafely()
+        thread = null
+        captureHandler = null
+
+        stopForeground(STOP_FOREGROUND_REMOVE)
+
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
